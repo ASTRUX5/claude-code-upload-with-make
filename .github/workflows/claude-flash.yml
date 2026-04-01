@@ -1,0 +1,49 @@
+name: Claude GitHub Bridge
+
+on:
+  repository_dispatch:
+    types: [claude-action]
+
+jobs:
+  handle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload / Update File
+        if: ${{ github.event.client_payload.action == 'upload' }}
+        run: |
+          mkdir -p "$(dirname '${{ github.event.client_payload.path }}')"
+          echo '${{ github.event.client_payload.content }}' > '${{ github.event.client_payload.path }}'
+          git config user.email "claude-bot@auto.com"
+          git config user.name "Claude Bot"
+          git add .
+          git commit -m "${{ github.event.client_payload.message }}"
+          git push
+
+      - name: Delete File
+        if: ${{ github.event.client_payload.action == 'delete' }}
+        run: |
+          git config user.email "claude-bot@auto.com"
+          git config user.name "Claude Bot"
+          git rm '${{ github.event.client_payload.path }}'
+          git commit -m "Delete ${{ github.event.client_payload.path }}"
+          git push
+
+      - name: Create Repo
+        if: ${{ github.event.client_payload.action == 'create_repo' }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          gh repo create ${{ github.event.client_payload.repo }} --public --confirm
+
+      - name: Telegram Notification
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            -d text="✅ Claude action '${{ github.event.client_payload.action }}' completed on ${{ github.event.client_payload.repo }}"
